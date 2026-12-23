@@ -1,5 +1,3 @@
-import { Mp3Encoder } from "@breezystack/lamejs";
-import JSZip from "jszip";
 
 export function base64ToWavBlobUrl(base64Data: string, mimeType = "audio/wav"): { url: string; blob: Blob } {
   const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
@@ -143,6 +141,7 @@ export async function wavUrlToMp3Blob(wavUrl: string, kbps = 192): Promise<Blob>
   const arrayBuffer = await response.arrayBuffer();
   const { channels, sampleRate, left, right } = parseWavBuffer(arrayBuffer);
 
+  const { Mp3Encoder } = await import("@breezystack/lamejs");
   const encoder = new Mp3Encoder(channels, sampleRate, kbps);
   const chunkSize = 1152;
   const mp3Parts: Uint8Array[] = [];
@@ -203,6 +202,7 @@ export async function triggerZipAudioDownload(
   zipFileName = `onion-tools-chapters-${format}.zip`,
   onProgress?: (completed: number, total: number) => void,
 ) {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
 
   for (let i = 0; i < entries.length; i++) {
