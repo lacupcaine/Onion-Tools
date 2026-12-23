@@ -17,6 +17,7 @@ import type {
   SlideChapterClip,
   VoiceId,
 } from "../types/studio";
+import { apiUrl, parseApiJson } from "../utils/api";
 import { formatBytes, triggerZipAudioDownload } from "../utils/audio";
 import type { ParsedChapterSegment } from "../utils/chapters";
 import { DialogueStudioView } from "./DialogueStudioView";
@@ -148,15 +149,15 @@ export function AudioToolsView({
       const formData = new FormData();
       formData.append("file", file);
 
-      const response = await fetch("/api/audio/transcribe", {
+      const response = await fetch(apiUrl("/api/audio/transcribe"), {
         method: "POST",
         body: formData,
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Audio transcription failed.");
-      }
+      const payload = await parseApiJson<{ transcript?: string }>(
+        response,
+        "Audio transcription failed.",
+      );
 
       setTranscript(payload.transcript || "");
     } catch (err) {

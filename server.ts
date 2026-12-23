@@ -110,6 +110,32 @@ async function startServer() {
 
   app.use(express.json({ limit: "10mb" }));
 
+  // Allow cross-origin requests from GitHub Pages or configured CORS_ORIGIN when
+  // the frontend is hosted statically and points VITE_API_BASE_URL at this server.
+  const configuredOrigin = (process.env.CORS_ORIGIN || "").trim().replace(/\/+$/, "");
+  app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    const isGitHubPagesOrigin =
+      typeof origin === "string" && /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin);
+    const isLocalOrigin =
+      typeof origin === "string" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    const isConfiguredOrigin =
+      Boolean(configuredOrigin) && typeof origin === "string" && origin === configuredOrigin;
+
+    if (origin && (isConfiguredOrigin || isGitHubPagesOrigin || isLocalOrigin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+    }
+
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Health check
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({ ok: true });

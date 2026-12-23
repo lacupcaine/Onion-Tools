@@ -26,6 +26,7 @@ import type {
   QuickSubTool,
   StudioTab,
 } from "../types/studio";
+import { apiUrl, parseApiJson } from "../utils/api";
 import {
   base64ToWavBlobUrl,
   formatBytes,
@@ -130,15 +131,27 @@ export function AIAssistantView({
         formData.append("file", fileToSend);
       }
 
-      const response = await fetch("/api/assistant/chat", {
+      const response = await fetch(apiUrl("/api/assistant/chat"), {
         method: "POST",
         body: formData,
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Assistant request failed.");
-      }
+      const payload = await parseApiJson<{
+        reply: string;
+        toolUsed?: string | null;
+        toolLabel?: string | null;
+        artifact?: {
+          audioBase64?: string;
+          mimeType?: string;
+          title?: string;
+          voiceLabel?: string;
+          styleSummary?: string;
+          modelUsed?: string;
+          document?: AssistantChatMessage["document"];
+          textTitle?: string;
+          textContent?: string;
+        } | null;
+      }>(response, "Assistant request failed.");
 
       let createdClip: GeneratedClip | null = null;
       if (payload.artifact?.audioBase64) {

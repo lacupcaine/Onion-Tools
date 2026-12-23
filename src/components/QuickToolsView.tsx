@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { QuickSubTool } from "../types/studio";
+import { apiUrl, parseApiJson } from "../utils/api";
 import { formatBytes } from "../utils/audio";
 
 interface QuickToolsViewProps {
@@ -162,9 +163,8 @@ function ImageStudioPanel() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("prompt", "Describe this image clearly and extract any visible text (OCR).");
-      const res = await fetch("/api/tools/analyze-image", { method: "POST", body: formData });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Image inspection failed.");
+      const res = await fetch(apiUrl("/api/tools/analyze-image"), { method: "POST", body: formData });
+      const data = await parseApiJson<{ analysis?: string }>(res, "Image inspection failed.");
       setAiNote(data.analysis || "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not inspect image.");

@@ -1,6 +1,7 @@
 import { ArrowRight, FileText, Send, Upload, Volume2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { DocumentAnalysisData, DocumentQAItem } from "../types/studio";
+import { apiUrl, parseApiJson } from "../utils/api";
 import { formatBytes } from "../utils/audio";
 
 interface DocumentReaderViewProps {
@@ -44,15 +45,15 @@ export function DocumentReaderView({
       const formData = new FormData();
       formData.append("file", file);
 
-      const response = await fetch("/api/documents/analyze", {
+      const response = await fetch(apiUrl("/api/documents/analyze"), {
         method: "POST",
         body: formData,
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Failed to analyze uploaded document.");
-      }
+      const payload = await parseApiJson<{ analysis: DocumentAnalysisData }>(
+        response,
+        "Failed to analyze uploaded document.",
+      );
 
       setAnalysis(payload.analysis as DocumentAnalysisData);
     } catch (err) {
@@ -84,15 +85,15 @@ export function DocumentReaderView({
       formData.append("file", selectedFile);
       formData.append("question", currentQ);
 
-      const response = await fetch("/api/documents/ask", {
+      const response = await fetch(apiUrl("/api/documents/ask"), {
         method: "POST",
         body: formData,
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Failed to answer question.");
-      }
+      const payload = await parseApiJson<{ answer: string }>(
+        response,
+        "Failed to answer question.",
+      );
 
       setQaHistory((prev) => [
         {

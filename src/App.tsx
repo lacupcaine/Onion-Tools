@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { AIAssistantView } from "./components/AIAssistantView";
 import { AudioToolsView } from "./components/AudioToolsView";
 import { DocumentReaderView } from "./components/DocumentReaderView";
-import { GlassAudioPlayer } from "./components/GlassAudioPlayer";
+import { GlassAudioPlayer, type BrowserSpeechPlaybackState } from "./components/GlassAudioPlayer";
 import { QuickToolsView } from "./components/QuickToolsView";
 import {
   DIALOGUE_TEMPLATES,
@@ -32,7 +32,15 @@ import type {
   StudioTab,
   VoiceId,
 } from "./types/studio";
+import { apiUrl, isStaticHostError, parseApiJson } from "./utils/api";
 import { base64ToWavBlobUrl } from "./utils/audio";
+import {
+  isBrowserSpeechSupported,
+  pauseBrowserSpeech,
+  resumeBrowserSpeech,
+  speakItemsWithBrowserVoice,
+  stopBrowserSpeech,
+} from "./utils/browserSpeech";
 import type { ParsedChapterSegment } from "./utils/chapters";
 
 const STORAGE_PREFS_KEY = "onion_tools_prefs_v1";
@@ -120,6 +128,21 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [previewingVoice, setPreviewingVoice] = useState<VoiceId | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [browserSpeech, setBrowserSpeech] = useState<BrowserSpeechPlaybackState>({
+    active: false,
+    paused: false,
+    title: "",
+    subtitle: "",
+    index: 0,
+    total: 0,
+  });
+
+  useEffect(() => {
+    return () => {
+      stopBrowserSpeech();
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -145,13 +168,41 @@ export default function App() {
   const activeTone = TONE_OPTIONS.find((t) => t.id === toneId) ?? TONE_OPTIONS[0];
   const activePace = PACE_OPTIONS.find((p) => p.id === paceId) ?? PACE_OPTIONS[1];
 
+  const playWithBrowserFallback = (
+    items: Array<{ title: string; text: string }>,
+    notice?: string,
+    overrideVoiceId?: VoiceId,
+  ) => {
+    if (!isBrowserSpeechSupported()) {
+      setErrorMessage(
+        "Speech synthesis backend is unavailable on static hosting, and this browser does not support built-in speech.",
+      );
+      return;
+    }
+    setActiveClip(null);
+    setErrorMessage(null);
+    if (notice) {
+      setNoticeMessage(notice);
+    }
+    speakItemsWithBrowserVoice(items, {
+      language,
+      paceId,
+      toneId,
+      voiceId: overrideVoiceId || voice,
+      onStateChange: setBrowserSpeech,
+      onError: (msg) => setErrorMessage(msg),
+    });
+  };
+
   const synthesizeSpeech = async (targetText: string, clipTitle?: string) => {
     if (!targetText.trim()) return;
+    stopBrowserSpeech();
     setErrorMessage(null);
+    setNoticeMessage(null);
     setIsGenerating(true);
 
     try {
-      const response = await fetch("/api/tts/speak", {
+      const response = await fetch(apiUrl("/api/tts/speak"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -167,10 +218,11 @@ export default function App() {
         }),
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Speech generation failed.");
-      }
+      const payload = await parseApiJson<{
+        audioBase64: string;
+        mimeType?: string;
+        model?: string;
+      }>(response, "Speech generation failed.");
 
       const { url } = base64ToWavBlobUrl(payload.audioBase64, payload.mimeType || "audio/wav");
       const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -191,7 +243,14 @@ export default function App() {
       setActiveClip(newClip);
       setClips((prev) => [newClip, ...prev].slice(0, 12));
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Could not generate speech.");
+      if (isStaticHostError(err)) {
+        playWithBrowserFallback(
+          [{ title: clipTitle || `${voice} · Browser Voice`, text: targetText.trim() }],
+          "Static GitHub Pages mode: playing live using your browser's built-in voice. For AI studio voices & MP3 export, deploy the Node server and set VITE_API_BASE_URL.",
+        );
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : "Could not generate speech.");
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -205,7 +264,7 @@ export default function App() {
     setPreviewingVoice(voiceId);
 
     try {
-      const response = await fetch("/api/tts/speak", {
+      const response = await fetch(apiUrl("/api/tts/speak"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -219,10 +278,11 @@ export default function App() {
         }),
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Voice preview failed.");
-      }
+      const payload = await parseApiJson<{
+        audioBase64: string;
+        mimeType?: string;
+        model?: string;
+      }>(response, "Voice preview failed.");
 
       const { url } = base64ToWavBlobUrl(payload.audioBase64, payload.mimeType || "audio/wav");
       const previewClip: GeneratedClip = {
@@ -239,7 +299,15 @@ export default function App() {
 
       setActiveClip(previewClip);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Could not preview voice.");
+      if (isStaticHostError(err)) {
+        playWithBrowserFallback(
+          [{ title: `${profile.name} Voice Sample`, text: profile.sampleLine }],
+          "Static GitHub Pages mode: previewing with your browser's built-in voice.",
+          voiceId,
+        );
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : "Could not preview voice.");
+      }
     } finally {
       setPreviewingVoice(null);
     }
@@ -250,7 +318,7 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      const response = await fetch("/api/tts/dialogue", {
+      const response = await fetch(apiUrl("/api/tts/dialogue"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -263,10 +331,11 @@ export default function App() {
         }),
       });
 
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Dialogue synthesis failed.");
-      }
+      const payload = await parseApiJson<{
+        audioBase64: string;
+        mimeType?: string;
+        model?: string;
+      }>(response, "Dialogue synthesis failed.");
 
       const { url } = base64ToWavBlobUrl(payload.audioBase64, payload.mimeType || "audio/wav");
       const speakerSummary = `${dialogueSpeakers[0].speaker} (${dialogueSpeakers[0].voice}) & ${dialogueSpeakers[1].speaker} (${dialogueSpeakers[1].voice})`;
@@ -316,7 +385,7 @@ export default function App() {
         const seg = segments[i];
         const spokenText = includeHeadings ? `${seg.title}. ${seg.text}` : seg.text;
 
-        const response = await fetch("/api/tts/speak", {
+        const response = await fetch(apiUrl("/api/tts/speak"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -332,10 +401,11 @@ export default function App() {
           }),
         });
 
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || `Failed generating ${seg.title}.`);
-        }
+        const payload = await parseApiJson<{
+          audioBase64: string;
+          mimeType?: string;
+          model?: string;
+        }>(response, `Failed generating ${seg.title}.`);
 
         const { url } = base64ToWavBlobUrl(payload.audioBase64, payload.mimeType || "audio/wav");
         const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -397,9 +467,19 @@ export default function App() {
         throw firstError;
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Could not generate all slide/chapter files.",
-      );
+      if (isStaticHostError(err)) {
+        playWithBrowserFallback(
+          segments.map((seg) => ({
+            title: seg.title,
+            text: includeHeadings ? `${seg.title}. ${seg.text}` : seg.text,
+          })),
+          `Static GitHub Pages mode: reading all ${segments.length} chapters sequentially using your browser's built-in voice.`,
+        );
+      } else {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Could not generate all slide/chapter files.",
+        );
+      }
     } finally {
       setBatchProgress(null);
       setIsGenerating(false);
@@ -555,6 +635,23 @@ export default function App() {
           </button>
         </div>
 
+        {/* Static Host / Info Notice */}
+        {noticeMessage && !errorMessage && (
+          <div
+            role="status"
+            className="glass-panel rounded-2xl px-5 py-3 border-blue-500/35 bg-blue-500/10 text-xs text-slate-800 dark:text-slate-100 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span className="flex-1 min-w-[200px]">{noticeMessage}</span>
+            <button
+              type="button"
+              onClick={() => setNoticeMessage(null)}
+              className="text-xs font-semibold underline shrink-0 px-2 py-1"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Error Alert */}
         {errorMessage && (
           <div
@@ -563,18 +660,15 @@ export default function App() {
           >
             <span className="flex-1 min-w-[200px]">{errorMessage}</span>
             <div className="flex items-center gap-2 shrink-0">
-              {errorMessage.toLowerCase().includes("quota") &&
+              {(errorMessage.toLowerCase().includes("quota") ||
+                errorMessage.toLowerCase().includes("static")) &&
                 text.trim() &&
-                typeof window !== "undefined" &&
-                "speechSynthesis" in window && (
+                isBrowserSpeechSupported() && (
                   <button
                     type="button"
-                    onClick={() => {
-                      window.speechSynthesis.cancel();
-                      const utterance = new SpeechSynthesisUtterance(text.trim());
-                      utterance.lang = language || "en-US";
-                      window.speechSynthesis.speak(utterance);
-                    }}
+                    onClick={() =>
+                      playWithBrowserFallback([{ title: `${voice} · Browser Voice`, text: text.trim() }])
+                    }
                     className="btn-glass text-xs"
                   >
                     Read with Browser Voice
@@ -592,7 +686,29 @@ export default function App() {
         )}
 
         {/* Active Audio Player */}
-        <GlassAudioPlayer clip={activeClip} isGenerating={isGenerating} />
+        <GlassAudioPlayer
+          clip={activeClip}
+          isGenerating={isGenerating}
+          browserSpeech={browserSpeech}
+          onToggleBrowserSpeechPause={() => {
+            if (browserSpeech.paused) {
+              resumeBrowserSpeech();
+            } else {
+              pauseBrowserSpeech();
+            }
+          }}
+          onStopBrowserSpeech={() => {
+            stopBrowserSpeech();
+            setBrowserSpeech({
+              active: false,
+              paused: false,
+              title: "",
+              subtitle: "",
+              index: 0,
+              total: 0,
+            });
+          }}
+        />
 
         {/* Active Workspace View */}
         {activeTab === "assistant" && (

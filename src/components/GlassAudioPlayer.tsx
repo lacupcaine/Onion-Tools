@@ -1,17 +1,35 @@
-import { Download, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Download, Pause, Play, Square, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GeneratedClip } from "../types/studio";
 import { formatSeconds, triggerMp3Download, triggerWavDownload } from "../utils/audio";
 
+export interface BrowserSpeechPlaybackState {
+  active: boolean;
+  paused: boolean;
+  title: string;
+  subtitle: string;
+  index: number;
+  total: number;
+}
+
 interface GlassAudioPlayerProps {
   clip: GeneratedClip | null;
   isGenerating: boolean;
+  browserSpeech?: BrowserSpeechPlaybackState;
+  onToggleBrowserSpeechPause?: () => void;
+  onStopBrowserSpeech?: () => void;
 }
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
 const BAR_COUNT = 56;
 
-export function GlassAudioPlayer({ clip, isGenerating }: GlassAudioPlayerProps) {
+export function GlassAudioPlayer({
+  clip,
+  isGenerating,
+  browserSpeech,
+  onToggleBrowserSpeechPause,
+  onStopBrowserSpeech,
+}: GlassAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -441,7 +459,9 @@ export function GlassAudioPlayer({ clip, isGenerating }: GlassAudioPlayerProps) 
     setPlaybackRate(nextSpeed);
   };
 
-  if (!clip && !isGenerating) {
+  const showBrowserSpeech = Boolean(browserSpeech?.active);
+
+  if (!clip && !isGenerating && !showBrowserSpeech) {
     return null;
   }
 
@@ -466,7 +486,63 @@ export function GlassAudioPlayer({ clip, isGenerating }: GlassAudioPlayerProps) 
         }}
       />
 
-      {isGenerating ? (
+      {showBrowserSpeech && browserSpeech ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={onToggleBrowserSpeechPause}
+              aria-label={browserSpeech.paused ? "Resume browser voice" : "Pause browser voice"}
+              className="btn-primary h-11 w-11 px-0 rounded-xl"
+            >
+              {browserSpeech.paused ? (
+                <Play className="h-4 w-4 ml-0.5" />
+              ) : (
+                <Pause className="h-4 w-4" />
+              )}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {browserSpeech.title || "Reading Aloud"}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                {browserSpeech.subtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:flex items-end gap-1 h-7 px-3 rounded-xl glass-input" aria-hidden="true">
+              {[
+                { h: "h-2.5", d: "delay-0" },
+                { h: "h-4.5", d: "delay-75" },
+                { h: "h-3", d: "delay-150" },
+                { h: "h-5", d: "delay-200" },
+                { h: "h-3", d: "delay-300" },
+                { h: "h-4", d: "delay-100" },
+                { h: "h-2", d: "delay-150" },
+              ].map((bar, i) => (
+                <span
+                  key={i}
+                  className={`w-1 rounded-full bg-blue-600 dark:bg-blue-400 transition-all ${
+                    browserSpeech.paused ? "h-1.5 opacity-40" : `${bar.h} ${bar.d} animate-pulse`
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onStopBrowserSpeech}
+              className="btn-glass"
+            >
+              <Square className="h-3.5 w-3.5" />
+              <span>Stop</span>
+            </button>
+          </div>
+        </div>
+      ) : isGenerating ? (
         <div className="flex items-center justify-between gap-4 py-1">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-10 w-10 shrink-0 rounded-xl bg-blue-600/15 dark:bg-blue-400/15 flex items-center justify-center">
