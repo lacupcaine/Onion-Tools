@@ -1,0 +1,6 @@
+{
+  "name": "Sonora Studio",
+  "description": "Glassmorphism text-to-speech and document narration studio with expressive voices, styles, tones, dialogue scripting, and AI file analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
